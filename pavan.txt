@@ -1,0 +1,1969 @@
+PROJECT CODE EXPORT
+Each section below shows which file the code belongs to.
+
+==========================================================================================
+FILE NAME: package.json
+==========================================================================================
+
+{
+  "name": "secure-role-based-portal",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "bootstrap": "^5.3.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.3",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10"
+  }
+}
+
+
+==========================================================================================
+FILE NAME: vite.config.ts
+==========================================================================================
+
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    port: 5173
+  }
+});
+
+
+==========================================================================================
+FILE NAME: index.html
+==========================================================================================
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Secure Role-Based Portal</title>
+    <meta
+      name="description"
+      content="Modern role-based file portal with React, TypeScript, authentication, and admin content management."
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+  </html>
+
+
+==========================================================================================
+FILE NAME: src\main.tsx
+==========================================================================================
+
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import 'bootstrap/dist/css/bootstrap.min.css';
+import 'bootstrap/dist/js/bootstrap.bundle.min.js';
+import './index.css';
+import { App } from './App';
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+
+
+==========================================================================================
+FILE NAME: src\App.tsx
+==========================================================================================
+
+import { useEffect, useState, startTransition } from 'react';
+import { AboutSection } from './components/AboutSection';
+import { AuthPanel } from './components/AuthPanel';
+import { ContactSection } from './components/ContactSection';
+import { Dashboard } from './components/Dashboard';
+import { FilesSection } from './components/FilesSection';
+import { Hero } from './components/Hero';
+import { Navbar } from './components/Navbar';
+import { api } from './services/mockApi';
+import type { AppFile, ContactForm, Credentials, RegisterPayload, UploadPayload, User } from './types';
+
+export const App = () => {
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [files, setFiles] = useState<AppFile[]>([]);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [fileBusy, setFileBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [appReady, setAppReady] = useState(false);
+
+  useEffect(() => {
+    api.init();
+
+    const loadData = async () => {
+      const [session, allFiles] = await Promise.all([api.getSession(), api.getFiles()]);
+      startTransition(() => {
+        setCurrentUser(session);
+        setFiles(allFiles);
+        setAppReady(true);
+      });
+    };
+
+    void loadData();
+  }, []);
+
+  useEffect(() => {
+    const nodes = document.querySelectorAll<HTMLElement>('.reveal');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+          }
+        });
+      },
+      { threshold: 0.2 }
+    );
+
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [currentUser, files, appReady]);
+
+  const refreshFiles = async () => {
+    const allFiles = await api.getFiles();
+    setFiles(allFiles);
+  };
+
+  const handleLogin = async (payload: Credentials) => {
+    setAuthLoading(true);
+    try {
+      const user = await api.login(payload);
+      setCurrentUser(user);
+      setNotice(`Signed in as ${user.role}.`);
+      await refreshFiles();
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleRegister = async (payload: RegisterPayload) => {
+    setAuthLoading(true);
+    try {
+      const user = await api.register(payload);
+      setCurrentUser(user);
+      setNotice('Account created and session started.');
+      await refreshFiles();
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await api.logout();
+    setCurrentUser(null);
+    setNotice('You have been logged out.');
+  };
+
+  const handleUploadPhoto = async (file: File) => {
+    if (!currentUser) return;
+    const nextUser = await api.uploadProfilePhoto(currentUser.id, file);
+    setCurrentUser(nextUser);
+    setNotice('Profile photo updated.');
+  };
+
+  const handleNameUpdate = async (name: string) => {
+    if (!currentUser) return;
+    const nextUser = await api.updateProfile(currentUser.id, { name });
+    setCurrentUser(nextUser);
+    await refreshFiles();
+    setNotice('Profile name updated.');
+  };
+
+  const handleUploadFile = async (payload: UploadPayload) => {
+    if (!currentUser) return;
+    setFileBusy(true);
+    try {
+      const nextFiles = await api.uploadFile(currentUser, payload);
+      setFiles(nextFiles);
+      setNotice('File uploaded successfully.');
+    } finally {
+      setFileBusy(false);
+    }
+  };
+
+  const handleDeleteFile = async (fileId: string) => {
+    if (!currentUser) return;
+    setFileBusy(true);
+    try {
+      const nextFiles = await api.deleteFile(currentUser, fileId);
+      setFiles(nextFiles);
+      setNotice('File deleted.');
+    } finally {
+      setFileBusy(false);
+    }
+  };
+
+  const handleContactSubmit = async (payload: ContactForm) => {
+    await api.saveContactMessage(payload);
+    setNotice('Contact message captured.');
+  };
+
+  if (!appReady) {
+    return (
+      <div className="auth-screen auth-screen--loading">
+        <div className="auth-loading-card">Loading application...</div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <div className="auth-screen">
+        <div className="container">
+          <div className="row align-items-center g-5 min-vh-100">
+            <div className="col-lg-5">
+              <div className="auth-screen__intro reveal is-visible">
+                <span className="section-title__eyebrow">Secure Login</span>
+                <h1>Welcome My Portal</h1>
+                <p>
+                   Users must log in or register first. After successful authentication, they can access the dashboard, files, and other features.
+                </p>
+              </div>
+            </div>
+            <div className="col-lg-7">
+              <AuthPanel loading={authLoading} onLogin={handleLogin} onRegister={handleRegister} />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <Navbar currentUser={currentUser} onLogout={handleLogout} />
+      <Hero currentUser={currentUser} />
+      {notice ? (
+        <div className="container">
+          <div className="alert alert-success notice-banner">{notice}</div>
+        </div>
+      ) : null}
+      <Dashboard
+        currentUser={currentUser}
+        files={files}
+        onPhotoUpload={handleUploadPhoto}
+        onNameUpdate={handleNameUpdate}
+      />
+      <AboutSection currentUser={currentUser} />
+      <FilesSection
+        currentUser={currentUser}
+        files={files}
+        busy={fileBusy}
+        onUpload={handleUploadFile}
+        onDelete={handleDeleteFile}
+      />
+      <ContactSection onSubmit={handleContactSubmit} />
+    </div>
+  );
+};
+
+
+==========================================================================================
+FILE NAME: src\index.css
+==========================================================================================
+
+:root {
+  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+  color: #183a1d;
+  background:
+    radial-gradient(circle at top left, rgba(252, 255, 245, 0.9), transparent 30%),
+    linear-gradient(135deg, #edf7e8 0%, #d4edda 45%, #b7d3ba 100%);
+  line-height: 1.5;
+  font-weight: 400;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  color: #1d3b25;
+  background: transparent;
+}
+
+a {
+  text-decoration: none;
+}
+
+.app-shell {
+  position: relative;
+  overflow-x: hidden;
+}
+
+.portal-navbar {
+  background: rgba(248, 253, 247, 0.82);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(73, 124, 89, 0.12);
+}
+
+.navbar-brand {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #295236;
+}
+
+.nav-link {
+  color: #295236;
+  font-weight: 500;
+}
+
+.nav-link:hover,
+.navbar-brand:hover {
+  color: #4a7c59;
+}
+
+.user-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.1;
+}
+
+.user-pill small {
+  text-transform: capitalize;
+  color: #537a5a;
+}
+
+.hero-section {
+  padding: 5rem 0 3rem;
+}
+
+.hero-copy__eyebrow,
+.section-title__eyebrow {
+  display: inline-flex;
+  padding: 0.4rem 0.8rem;
+  border-radius: 999px;
+  background: rgba(74, 124, 89, 0.12);
+  color: #3f674b;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.hero-copy h1 {
+  margin: 1.2rem 0;
+  font-size: clamp(2.8rem, 5vw, 4.6rem);
+  line-height: 1.04;
+  max-width: 11ch;
+}
+
+.hero-copy p,
+.section-title p,
+.info-card p,
+.file-card p {
+  color: #44614c;
+  max-width: 58ch;
+}
+
+.hero-copy__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 2rem 0;
+}
+
+.hero-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.hero-metrics div,
+.stats-grid article,
+.info-card,
+.file-card,
+.contact-card,
+.dashboard-panel,
+.auth-card,
+.upload-panel,
+.profile-card {
+  border: 1px solid rgba(74, 124, 89, 0.14);
+  box-shadow: 0 18px 40px rgba(77, 119, 86, 0.08);
+}
+
+.hero-metrics div {
+  padding: 1rem;
+  border-radius: 1.25rem;
+  background: rgba(250, 255, 248, 0.8);
+}
+
+.hero-metrics strong,
+.stats-grid strong {
+  display: block;
+  font-size: 1.1rem;
+}
+
+.hero-metrics span,
+.stats-grid span,
+.auth-hints,
+.contact-card__status,
+.file-card__meta,
+.file-card__details,
+.contact-list__item,
+.profile-card p {
+  color: #58705f;
+}
+
+.hero-visual {
+  position: relative;
+  min-height: 520px;
+}
+
+.hero-portrait {
+  position: relative;
+  overflow: hidden;
+  border-radius: 2rem;
+  background: rgba(255, 255, 255, 0.56);
+  padding: 0.85rem;
+  margin-left: auto;
+  max-width: 470px;
+}
+
+.hero-portrait img {
+  width: 100%;
+  height: 490px;
+  object-fit: cover;
+  border-radius: 1.5rem;
+}
+
+.hero-card {
+  position: absolute;
+  padding: 1rem 1.2rem;
+  border-radius: 1.2rem;
+  background: rgba(248, 253, 247, 0.94);
+  min-width: 180px;
+}
+
+.hero-card span {
+  display: block;
+  font-size: 0.8rem;
+  color: #608068;
+}
+
+.hero-card--top {
+  top: 2rem;
+  left: 0;
+}
+
+.hero-card--bottom {
+  right: 0;
+  bottom: 2rem;
+}
+
+.section-shell {
+  padding: 3rem 0;
+}
+
+.section-shell--tight {
+  padding-top: 1rem;
+}
+
+.section-title {
+  margin-bottom: 1.5rem;
+}
+
+.section-title h2 {
+  margin: 1rem 0 0.8rem;
+  font-size: clamp(2rem, 3.2vw, 3rem);
+  max-width: 14ch;
+}
+
+.auth-hints,
+.auth-card,
+.contact-card,
+.dashboard-panel,
+.upload-panel,
+.files-toolbar,
+.contact-list__item {
+  background: rgba(249, 253, 247, 0.86);
+  border-radius: 1.5rem;
+}
+
+.auth-hints {
+  padding: 1.25rem 1.4rem;
+}
+
+.auth-card,
+.contact-card,
+.dashboard-panel,
+.upload-panel {
+  padding: 1.6rem;
+}
+
+.auth-toggle {
+  display: inline-flex;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+  padding: 0.4rem;
+  border-radius: 999px;
+  background: rgba(83, 122, 90, 0.08);
+}
+
+.auth-toggle button {
+  border: 0;
+  background: transparent;
+  padding: 0.65rem 1rem;
+  border-radius: 999px;
+  color: #31553c;
+  font-weight: 600;
+}
+
+.auth-toggle button.active {
+  background: #4a7c59;
+  color: #fff;
+}
+
+.info-card,
+.file-card {
+  height: 100%;
+  padding: 1.5rem;
+  border-radius: 1.5rem;
+  background: rgba(252, 255, 251, 0.8);
+  transition: transform 220ms ease, box-shadow 220ms ease;
+}
+
+.info-card:hover,
+.file-card:hover,
+.contact-list__item:hover,
+.profile-card:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 22px 46px rgba(65, 103, 74, 0.14);
+}
+
+.info-card h3,
+.file-card h3 {
+  font-size: 1.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.files-toolbar {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.2rem;
+  margin-bottom: 1.5rem;
+}
+
+.files-toolbar input {
+  max-width: 480px;
+}
+
+.upload-panel__header h3 {
+  margin-bottom: 0.4rem;
+}
+
+.file-card__meta,
+.file-card__actions,
+.file-card__details {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.file-card__meta {
+  margin-bottom: 1rem;
+}
+
+.file-card__details {
+  flex-direction: column;
+  padding-left: 1rem;
+  margin: 1rem 0 1.25rem;
+}
+
+.dashboard-panel {
+  margin-top: 0.5rem;
+}
+
+.profile-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 1rem;
+  border-radius: 1.4rem;
+  background: rgba(252, 255, 251, 0.86);
+}
+
+.profile-card img {
+  width: 100%;
+  max-width: 220px;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 1.2rem;
+  margin-bottom: 1rem;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.stats-grid article {
+  padding: 1rem;
+  border-radius: 1.2rem;
+  background: rgba(252, 255, 251, 0.82);
+}
+
+.contact-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.contact-list__item {
+  padding: 1rem 1.25rem;
+  transition: transform 220ms ease, box-shadow 220ms ease;
+}
+
+.notice-banner {
+  border: 0;
+  border-radius: 1rem;
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 700ms ease, transform 700ms ease;
+}
+
+.reveal-delay {
+  transition-delay: 120ms;
+}
+
+.reveal-step-1 {
+  transition-delay: 60ms;
+}
+
+.reveal-step-2 {
+  transition-delay: 140ms;
+}
+
+.reveal-step-3 {
+  transition-delay: 220ms;
+}
+
+.reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (max-width: 991px) {
+  .hero-section {
+    padding-top: 3.5rem;
+  }
+
+  .hero-visual {
+    min-height: unset;
+  }
+
+  .hero-card {
+    position: static;
+    margin-top: 1rem;
+  }
+
+  .hero-metrics,
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 767px) {
+  .files-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hero-copy h1,
+  .section-title h2 {
+    max-width: unset;
+  }
+}
+.auth-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  padding: 2rem 0;
+}
+
+.auth-screen--loading {
+  justify-content: center;
+}
+
+.auth-loading-card,
+.auth-screen__intro {
+  padding: 2rem;
+  border-radius: 1.75rem;
+  background: rgba(249, 253, 247, 0.86);
+  border: 1px solid rgba(74, 124, 89, 0.14);
+  box-shadow: 0 18px 40px rgba(77, 119, 86, 0.08);
+}
+
+.auth-screen__intro h1 {
+  margin: 1rem 0;
+  font-size: clamp(2.4rem, 4vw, 4rem);
+  line-height: 1.05;
+}
+
+.auth-screen__intro p {
+  color: #44614c;
+  max-width: 40ch;
+}
+.profile-edit-form {
+  width: 100%;
+  margin-top: 1rem;
+}
+
+.profile-edit-form .form-control {
+  background: rgba(255, 255, 255, 0.9);
+}
+.auth-card--strong {
+  padding: 2rem;
+  background: rgba(252, 255, 251, 0.96);
+}
+
+.auth-card__header {
+  margin-bottom: 1.5rem;
+}
+
+.auth-card__header h2 {
+  margin: 0 0 0.5rem;
+  font-size: clamp(2rem, 3vw, 2.8rem);
+  color: #24462e;
+}
+
+.auth-card__header p {
+  margin: 0;
+  color: #5a7461;
+}
+
+.forgot-password-link {
+  border: 0;
+  background: transparent;
+  color: #356846;
+  font-weight: 600;
+}
+
+.forgot-password-link:hover {
+  color: #21452d;
+  text-decoration: underline;
+}
+
+
+==========================================================================================
+FILE NAME: src\types.ts
+==========================================================================================
+
+export type Role = 'admin' | 'user';
+
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  education: string;
+  hobbies: string[];
+  bio: string;
+  avatar?: string;
+};
+
+export type StoredUser = User & {
+  password: string;
+};
+
+export type AppFile = {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  fileName: string;
+  sizeLabel: string;
+  uploadDate: string;
+  uploadedBy: string;
+  downloadUrl: string;
+};
+
+export type Credentials = {
+  email: string;
+  password: string;
+};
+
+export type RegisterPayload = Credentials & {
+  name: string;
+  education: string;
+  hobbies: string;
+  bio: string;
+};
+
+export type UploadPayload = {
+  title: string;
+  description: string;
+  category: string;
+  file: File;
+};
+
+export type ContactForm = {
+  name: string;
+  email: string;
+  message: string;
+};
+
+
+==========================================================================================
+FILE NAME: src\data\mockData.ts
+==========================================================================================
+
+import type { AppFile, StoredUser } from '../types';
+
+const svgAvatar = (seed: string, background: string) =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+      <rect width="120" height="120" rx="24" fill="${background}" />
+      <circle cx="60" cy="46" r="22" fill="rgba(255,255,255,0.2)" />
+      <path d="M24 98c7-18 24-26 36-26s29 8 36 26" fill="rgba(255,255,255,0.2)" />
+      <text x="50%" y="56%" dominant-baseline="middle" text-anchor="middle" font-size="34" font-family="Georgia, serif" fill="#ffffff">${seed}</text>
+    </svg>
+  `)}`;
+
+export const defaultAvatar = svgAvatar('GV', '#5d8f69');
+
+export const adminSeedUser: StoredUser = {
+  id: 'user-admin',
+  name: 'Kavita Diva',
+  email: 'kavitadiva741@gmail.com',
+  password: 'Kavita@2005',
+  role: 'admin',
+  education: 'B.A. Student',
+  hobbies: ['Photography', 'Reading', 'Creative work'],
+  bio: 'Administrator account for managing secure files, profile settings, and shared content.',
+  avatar: svgAvatar('KD', '#4a7c59')
+};
+
+export const seedUsers: StoredUser[] = [
+  adminSeedUser,
+  {
+    id: 'user-demo',
+    name: 'Ryan Patel',
+    email: 'user@secureportal.dev',
+    password: 'User@123',
+    role: 'user',
+    education: 'B.Tech. Computer Science',
+    hobbies: ['UI prototyping', 'Reading', 'Cycling'],
+    bio: 'Productive end user who needs fast access to shared files, profile controls, and a clean responsive dashboard.',
+    avatar: svgAvatar('RP', '#7ca982')
+  }
+];
+
+export const seedFiles: AppFile[] = [
+  {
+    id: 'file-1',
+    title: 'React Security Checklist',
+    description: 'Frontend checklist covering protected routes, token handling, and safe state hydration.',
+    category: 'Guides',
+    fileName: 'react-security-checklist.txt',
+    sizeLabel: '24 KB',
+    uploadDate: 'March 15, 2026',
+    uploadedBy: 'Kavita Diva',
+    downloadUrl:
+      'data:text/plain;charset=utf-8,React%20Security%20Checklist%0A-%20Validate%20session%20state%0A-%20Protect%20privileged%20actions%0A-%20Sanitize%20user%20input'
+  },
+  {
+    id: 'file-2',
+    title: 'Onboarding Pack',
+    description: 'Starter material for new users with dashboard overview and basic file access policy.',
+    category: 'Documents',
+    fileName: 'onboarding-pack.txt',
+    sizeLabel: '18 KB',
+    uploadDate: 'March 17, 2026',
+    uploadedBy: 'Kavita Diva',
+    downloadUrl:
+      'data:text/plain;charset=utf-8,Welcome%20to%20the%20secure%20portal.%0AThis%20pack%20covers%20navigation,%20profile%20updates,%20and%20file%20access.'
+  }
+];
+
+export const defaultContact: string[] = [
+  'kavitadiva741@gmail.com',
+  '+91 98765 43210',
+  'Kolkata, India'
+];
+
+
+==========================================================================================
+FILE NAME: src\services\mockApi.ts
+==========================================================================================
+
+import { adminSeedUser, seedFiles, seedUsers } from '../data/mockData';
+import type {
+  AppFile,
+  ContactForm,
+  Credentials,
+  RegisterPayload,
+  StoredUser,
+  UploadPayload,
+  User
+} from '../types';
+
+const USERS_KEY = 'secure-portal-users';
+const FILES_KEY = 'secure-portal-files';
+const SESSION_KEY = 'secure-portal-session';
+const CONTACT_KEY = 'secure-portal-contact-messages';
+
+const wait = (ms = 250) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const readJson = <T,>(key: string, fallback: T): T => {
+  const value = localStorage.getItem(key);
+  if (!value) {
+    localStorage.setItem(key, JSON.stringify(fallback));
+    return fallback;
+  }
+
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    localStorage.setItem(key, JSON.stringify(fallback));
+    return fallback;
+  }
+};
+
+const writeJson = <T,>(key: string, value: T) => {
+  localStorage.setItem(key, JSON.stringify(value));
+};
+
+const toUser = ({ password: _password, ...user }: StoredUser): User => user;
+
+const ensureSeedData = () => {
+  const users = readJson<StoredUser[]>(USERS_KEY, seedUsers);
+  const files = readJson<AppFile[]>(FILES_KEY, seedFiles);
+  readJson<ContactForm[]>(CONTACT_KEY, []);
+
+  const existingAdmin = users.find(
+    (entry) => entry.id === adminSeedUser.id || entry.email === adminSeedUser.email
+  );
+
+  const mergedAdmin: StoredUser = existingAdmin
+    ? {
+        ...existingAdmin,
+        id: adminSeedUser.id,
+        email: adminSeedUser.email,
+        password: adminSeedUser.password,
+        role: 'admin'
+      }
+    : adminSeedUser;
+
+  const otherUsers = users.filter(
+    (entry) => entry.id !== adminSeedUser.id && entry.email !== adminSeedUser.email
+  );
+  writeJson(USERS_KEY, [mergedAdmin, ...otherUsers]);
+
+  const syncedFiles = files.map((entry) =>
+    entry.uploadedBy === 'Ariana Lee' ? { ...entry, uploadedBy: mergedAdmin.name } : entry
+  );
+  writeJson(FILES_KEY, syncedFiles);
+};
+
+const readFileAsDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Unable to read file.'));
+    reader.readAsDataURL(file);
+  });
+
+const formatBytes = (size: number) => {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+export const api = {
+  init() {
+    ensureSeedData();
+  },
+
+  async getSession() {
+    ensureSeedData();
+    await wait();
+    const sessionId = localStorage.getItem(SESSION_KEY);
+    if (!sessionId) return null;
+    const users = readJson<StoredUser[]>(USERS_KEY, seedUsers);
+    const user = users.find((entry) => entry.id === sessionId);
+    return user ? toUser(user) : null;
+  },
+
+  async login({ email, password }: Credentials) {
+    ensureSeedData();
+    await wait();
+    const users = readJson<StoredUser[]>(USERS_KEY, seedUsers);
+    const user = users.find(
+      (entry) => entry.email.toLowerCase() === email.toLowerCase() && entry.password === password
+    );
+    if (!user) {
+      throw new Error('Invalid email or password.');
+    }
+    localStorage.setItem(SESSION_KEY, user.id);
+    return toUser(user);
+  },
+
+  async register(payload: RegisterPayload) {
+    ensureSeedData();
+    await wait();
+    const users = readJson<StoredUser[]>(USERS_KEY, seedUsers);
+    const exists = users.some((entry) => entry.email.toLowerCase() === payload.email.toLowerCase());
+    if (exists) {
+      throw new Error('An account with that email already exists.');
+    }
+
+    const newUser: StoredUser = {
+      id: `user-${crypto.randomUUID()}`,
+      name: payload.name,
+      email: payload.email,
+      password: payload.password,
+      role: 'user',
+      education: payload.education,
+      hobbies: payload.hobbies
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean),
+      bio: payload.bio
+    };
+
+    const nextUsers = [...users, newUser];
+    writeJson(USERS_KEY, nextUsers);
+    localStorage.setItem(SESSION_KEY, newUser.id);
+    return toUser(newUser);
+  },
+
+  async logout() {
+    await wait(100);
+    localStorage.removeItem(SESSION_KEY);
+  },
+
+  async updateProfile(userId: string, updates: Partial<User>) {
+    ensureSeedData();
+    await wait();
+    const users = readJson<StoredUser[]>(USERS_KEY, seedUsers);
+    const currentUser = users.find((entry) => entry.id === userId);
+    const previousName = currentUser?.name;
+    const nextUsers = users.map((entry) =>
+      entry.id === userId
+        ? {
+            ...entry,
+            ...updates
+          }
+        : entry
+    );
+    writeJson(USERS_KEY, nextUsers);
+
+    if (previousName && updates.name && updates.name !== previousName) {
+      const files = readJson<AppFile[]>(FILES_KEY, seedFiles);
+      const nextFiles = files.map((entry) =>
+        entry.uploadedBy === previousName ? { ...entry, uploadedBy: updates.name as string } : entry
+      );
+      writeJson(FILES_KEY, nextFiles);
+    }
+
+    const updated = nextUsers.find((entry) => entry.id === userId);
+    if (!updated) {
+      throw new Error('User not found.');
+    }
+    return toUser(updated);
+  },
+
+  async uploadProfilePhoto(userId: string, file: File) {
+    const avatar = await readFileAsDataUrl(file);
+    return this.updateProfile(userId, { avatar });
+  },
+
+  async getFiles() {
+    ensureSeedData();
+    await wait();
+    return readJson<AppFile[]>(FILES_KEY, seedFiles);
+  },
+
+  async uploadFile(user: User, payload: UploadPayload) {
+    ensureSeedData();
+    await wait();
+    if (user.role !== 'admin') {
+      throw new Error('Only admins can upload files.');
+    }
+
+    const files = readJson<AppFile[]>(FILES_KEY, seedFiles);
+    const downloadUrl = await readFileAsDataUrl(payload.file);
+    const nextFile: AppFile = {
+      id: `file-${crypto.randomUUID()}`,
+      title: payload.title,
+      description: payload.description,
+      category: payload.category,
+      fileName: payload.file.name,
+      sizeLabel: formatBytes(payload.file.size),
+      uploadDate: new Date().toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric'
+      }),
+      uploadedBy: user.name,
+      downloadUrl
+    };
+
+    const nextFiles = [nextFile, ...files];
+    writeJson(FILES_KEY, nextFiles);
+    return nextFiles;
+  },
+
+  async deleteFile(user: User, fileId: string) {
+    ensureSeedData();
+    await wait();
+    if (user.role !== 'admin') {
+      throw new Error('Only admins can delete files.');
+    }
+
+    const files = readJson<AppFile[]>(FILES_KEY, seedFiles);
+    const nextFiles = files.filter((entry) => entry.id !== fileId);
+    writeJson(FILES_KEY, nextFiles);
+    return nextFiles;
+  },
+
+  async saveContactMessage(payload: ContactForm) {
+    ensureSeedData();
+    await wait();
+    const messages = readJson<ContactForm[]>(CONTACT_KEY, []);
+    writeJson(CONTACT_KEY, [payload, ...messages]);
+  }
+};
+
+
+==========================================================================================
+FILE NAME: src\components\SectionTitle.tsx
+==========================================================================================
+
+type SectionTitleProps = {
+  eyebrow: string;
+  title: string;
+  description: string;
+  align?: 'start' | 'center';
+};
+
+export const SectionTitle = ({
+  eyebrow,
+  title,
+  description,
+  align = 'start'
+}: SectionTitleProps) => (
+  <div className={`section-title text-${align} reveal`}>
+    <span className="section-title__eyebrow">{eyebrow}</span>
+    <h2>{title}</h2>
+    <p>{description}</p>
+  </div>
+);
+
+
+==========================================================================================
+FILE NAME: src\components\Navbar.tsx
+==========================================================================================
+
+import type { User } from '../types';
+
+type NavbarProps = {
+  currentUser: User | null;
+  onLogout: () => void;
+};
+
+const navItems = [
+  { href: '#home', label: 'Home' },
+  { href: '#about', label: 'About' },
+  { href: '#files', label: 'Files' },
+  { href: '#contact', label: 'Contact' }
+];
+
+export const Navbar = ({ currentUser, onLogout }: NavbarProps) => (
+  <nav className="navbar navbar-expand-lg portal-navbar sticky-top">
+    <div className="container">
+      <a className="navbar-brand" href="#home">
+        GreenVault
+      </a>
+      <button
+        className="navbar-toggler"
+        type="button"
+        data-bs-toggle="collapse"
+        data-bs-target="#portalNav"
+        aria-controls="portalNav"
+        aria-expanded="false"
+        aria-label="Toggle navigation"
+      >
+        <span className="navbar-toggler-icon" />
+      </button>
+      <div className="collapse navbar-collapse" id="portalNav">
+        <ul className="navbar-nav mx-auto mb-2 mb-lg-0">
+          {navItems.map((item) => (
+            <li className="nav-item" key={item.href}>
+              <a className="nav-link" href={item.href}>
+                {item.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+        <div className="d-flex align-items-center gap-3">
+          {currentUser ? (
+            <>
+              <div className="user-pill">
+                <span>{currentUser.name}</span>
+                <small>{currentUser.role}</small>
+              </div>
+              <button className="btn btn-outline-dark btn-sm" onClick={onLogout}>
+                Logout
+              </button>
+            </>
+          ) : (
+            <a className="btn btn-success btn-sm" href="#auth">
+              Login / Register
+            </a>
+          )}
+        </div>
+      </div>
+    </div>
+  </nav>
+);
+
+
+==========================================================================================
+FILE NAME: src\components\Hero.tsx
+==========================================================================================
+
+import { defaultAvatar } from '../data/mockData';
+import type { User } from '../types';
+
+type HeroProps = {
+  currentUser: User | null;
+};
+
+export const Hero = ({ currentUser }: HeroProps) => (
+  <section id="home" className="hero-section">
+    <div className="container">
+      <div className="row align-items-center g-5">
+        <div className="col-lg-6">
+          <div className="hero-copy reveal">
+            <span className="hero-copy__eyebrow">Dashboard</span>
+            <h1>Secure file access and account management.</h1>
+            <p>
+              Login to view files, update your profile, and manage content based on your role.
+            </p>
+            <div className="hero-copy__actions">
+              <a className="btn btn-success btn-lg" href="#files">
+                Open Files
+              </a>
+              <a className="btn btn-outline-success btn-lg" href="#contact">
+                Contact
+              </a>
+            </div>
+            <div className="hero-metrics">
+              <div>
+                <strong>Access</strong>
+                <span>User and admin</span>
+              </div>
+              <div>
+                <strong>Files</strong>
+                <span>Upload and download</span>
+              </div>
+              <div>
+                <strong>Profile</strong>
+                <span>Edit name and photo</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="col-lg-6">
+          <div className="hero-visual reveal reveal-delay">
+            <div className="hero-portrait">
+              <img src={currentUser?.avatar ?? defaultAvatar} alt="Profile" />
+            </div>
+            <div className="hero-card hero-card--top">
+              <span>Signed in as</span>
+              <strong>{currentUser?.name ?? 'Guest visitor'}</strong>
+            </div>
+            <div className="hero-card hero-card--bottom">
+              <span>Current access</span>
+              <strong>{currentUser?.role ?? 'public preview'}</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+);
+
+
+==========================================================================================
+FILE NAME: src\components\AboutSection.tsx
+==========================================================================================
+
+import type { User } from '../types';
+import { SectionTitle } from './SectionTitle';
+
+type AboutSectionProps = {
+  currentUser: User | null;
+};
+
+const guestCards = [
+  {
+    title: 'Education',
+    body: 'User education details appear here after login.'
+  },
+  {
+    title: 'Hobbies',
+    body: 'Profile interests and hobbies are shown here.'
+  },
+  {
+    title: 'Profile',
+    body: 'Basic account information is available in this section.'
+  }
+];
+
+export const AboutSection = ({ currentUser }: AboutSectionProps) => {
+  const cards = currentUser
+    ? [
+        { title: 'Education', body: currentUser.education },
+        { title: 'Hobbies', body: currentUser.hobbies.join(' | ') || 'Add hobbies in your profile.' },
+        { title: 'Profile Summary', body: currentUser.bio }
+      ]
+    : guestCards;
+
+  return (
+    <section id="about" className="section-shell">
+      <div className="container">
+        <SectionTitle
+          eyebrow="About"
+          title="Profile details"
+          description="This section shows your basic account information and personal details."
+        />
+        <div className="row g-4 mt-1">
+          {cards.map((card, index) => (
+            <div className="col-md-4" key={card.title}>
+              <article className={`info-card reveal reveal-step-${index + 1}`}>
+                <h3>{card.title}</h3>
+                <p>{card.body}</p>
+              </article>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+};
+
+
+==========================================================================================
+FILE NAME: src\components\AuthPanel.tsx
+==========================================================================================
+
+import React, { useState } from 'react';
+import type { Credentials, RegisterPayload } from '../types';
+
+type AuthPanelProps = {
+  loading: boolean;
+  onLogin: (payload: Credentials) => Promise<void>;
+  onRegister: (payload: RegisterPayload) => Promise<void>;
+};
+
+const registerInitialState: RegisterPayload = {
+  name: '',
+  email: '',
+  password: '',
+  education: '',
+  hobbies: '',
+  bio: ''
+};
+
+export const AuthPanel = ({ loading, onLogin, onRegister }: AuthPanelProps) => {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [loginForm, setLoginForm] = useState<Credentials>({
+    email: '',
+    password: ''
+  });
+  const [registerForm, setRegisterForm] = useState<RegisterPayload>(registerInitialState);
+  const [error, setError] = useState('');
+
+  const submitLogin = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    try {
+      setError('');
+      await onLogin(loginForm);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to login.');
+    }
+  };
+
+  const submitRegister = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    try {
+      setError('');
+      await onRegister(registerForm);
+      setRegisterForm(registerInitialState);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to register.');
+    }
+  };
+
+  return (
+    <section id="auth" className="section-shell section-shell--tight">
+      <div className="container">
+        <div className="row justify-content-center">
+          <div className="col-lg-10 col-xl-8">
+            <div className="auth-card auth-card--strong reveal reveal-delay">
+              <div className="auth-toggle">
+                <button className={mode === 'login' ? 'active' : ''} type="button" onClick={() => setMode('login')}>
+                  Login
+                </button>
+                <button className={mode === 'register' ? 'active' : ''} type="button" onClick={() => setMode('register')}>
+                  Register
+                </button>
+              </div>
+
+              <div className="auth-card__header">
+                <h2>{mode === 'login' ? 'Welcome Back' : 'Create Your Account'}</h2>
+                <p>
+                  {mode === 'login'
+                    ? 'Login to open your dashboard and manage your files.'
+                    : 'Create a new account to access the secure portal.'}
+                </p>
+              </div>
+
+              {error ? <div className="alert alert-danger py-2">{error}</div> : null}
+
+              {mode === 'login' ? (
+                <form className="row g-3" onSubmit={submitLogin}>
+                  <div className="col-12">
+                    <label className="form-label">Email</label>
+                    <input
+                      className="form-control form-control-lg"
+                      type="email"
+                      value={loginForm.email}
+                      onChange={(event) => setLoginForm((current) => ({ ...current, email: event.target.value }))}
+                      placeholder="Enter your email"
+                      required
+                    />
+                  </div>
+                  <div className="col-12">
+                    <label className="form-label">Password</label>
+                    <input
+                      className="form-control form-control-lg"
+                      type="password"
+                      value={loginForm.password}
+                      onChange={(event) => setLoginForm((current) => ({ ...current, password: event.target.value }))}
+                      placeholder="Enter your password"
+                      required
+                    />
+                  </div>
+                  <div className="col-12">
+                    <button className="btn btn-success btn-lg w-100" disabled={loading} type="submit">
+                      {loading ? 'Checking...' : 'Login'}
+                    </button>
+                  </div>
+                  <div className="col-12 text-center">
+                    <button className="forgot-password-link" type="button">
+                      Forgot password?
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form className="row g-3" onSubmit={submitRegister}>
+                  <div className="col-md-6">
+                    <label className="form-label">Full name</label>
+                    <input
+                      className="form-control"
+                      value={registerForm.name}
+                      onChange={(event) => setRegisterForm((current) => ({ ...current, name: event.target.value }))}
+                      required
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label">Email</label>
+                    <input
+                      className="form-control"
+                      type="email"
+                      value={registerForm.email}
+                      onChange={(event) => setRegisterForm((current) => ({ ...current, email: event.target.value }))}
+                      required
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label">Password</label>
+                    <input
+                      className="form-control"
+                      type="password"
+                      value={registerForm.password}
+                      onChange={(event) => setRegisterForm((current) => ({ ...current, password: event.target.value }))}
+                      required
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label">Education</label>
+                    <input
+                      className="form-control"
+                      value={registerForm.education}
+                      onChange={(event) => setRegisterForm((current) => ({ ...current, education: event.target.value }))}
+                      required
+                    />
+                  </div>
+                  <div className="col-12">
+                    <label className="form-label">Hobbies</label>
+                    <input
+                      className="form-control"
+                      value={registerForm.hobbies}
+                      onChange={(event) => setRegisterForm((current) => ({ ...current, hobbies: event.target.value }))}
+                      placeholder="Photography, reading, music"
+                      required
+                    />
+                  </div>
+                  <div className="col-12">
+                    <label className="form-label">Bio</label>
+                    <textarea
+                      className="form-control"
+                      rows={3}
+                      value={registerForm.bio}
+                      onChange={(event) => setRegisterForm((current) => ({ ...current, bio: event.target.value }))}
+                      required
+                    />
+                  </div>
+                  <div className="col-12">
+                    <button className="btn btn-success w-100" disabled={loading} type="submit">
+                      {loading ? 'Creating...' : 'Create account'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+
+==========================================================================================
+FILE NAME: src\components\Dashboard.tsx
+==========================================================================================
+
+import React, { useEffect, useState } from 'react';
+import { defaultAvatar } from '../data/mockData';
+import type { AppFile, User } from '../types';
+import { SectionTitle } from './SectionTitle';
+
+type DashboardProps = {
+  currentUser: User;
+  files: AppFile[];
+  onPhotoUpload: (file: File) => Promise<void>;
+  onNameUpdate: (name: string) => Promise<void>;
+};
+
+export const Dashboard = ({ currentUser, files, onPhotoUpload, onNameUpdate }: DashboardProps) => {
+  const [uploading, setUploading] = useState(false);
+  const [savingName, setSavingName] = useState(false);
+  const [name, setName] = useState(currentUser.name);
+
+  useEffect(() => {
+    setName(currentUser.name);
+  }, [currentUser.name]);
+
+  const handlePhotoChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      await onPhotoUpload(file);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleNameSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName || trimmedName === currentUser.name) {
+      return;
+    }
+    setSavingName(true);
+    try {
+      await onNameUpdate(trimmedName);
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const uploadedByUser = files.filter((entry) => entry.uploadedBy === currentUser.name).length;
+
+  return (
+    <section className="section-shell section-shell--tight">
+      <div className="container">
+        <div className="dashboard-panel reveal">
+          <div className="row g-4 align-items-center">
+            <div className="col-lg-4">
+              <SectionTitle
+                eyebrow="Dashboard"
+                title={`Welcome back, ${currentUser.name}`}
+                description="Personalized account details, quick stats, and profile controls are grouped into a single role-aware dashboard."
+              />
+            </div>
+            <div className="col-lg-3">
+              <div className="profile-card">
+                <img src={currentUser.avatar ?? defaultAvatar} alt={currentUser.name} />
+                <div>
+                  <strong>{currentUser.role === 'admin' ? 'Administrator' : 'Active user'}</strong>
+                  <p>{currentUser.education}</p>
+                </div>
+                <form className="profile-edit-form" onSubmit={handleNameSubmit}>
+                  <label className="form-label mb-1">Profile name</label>
+                  <input
+                    className="form-control"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="Enter your name"
+                  />
+                  <button className="btn btn-success btn-sm mt-2" type="submit" disabled={savingName}>
+                    {savingName ? 'Saving...' : 'Save name'}
+                  </button>
+                </form>
+                <label className="btn btn-outline-success btn-sm mt-2">
+                  {uploading ? 'Uploading...' : 'Upload photo'}
+                  <input hidden type="file" accept="image/*" onChange={handlePhotoChange} />
+                </label>
+              </div>
+            </div>
+            <div className="col-lg-5">
+              <div className="stats-grid">
+                <article>
+                  <strong>{files.length}</strong>
+                  <span>Total shared files</span>
+                </article>
+                <article>
+                  <strong>{uploadedByUser}</strong>
+                  <span>Files you uploaded</span>
+                </article>
+                <article>
+                  <strong>{currentUser.hobbies.length}</strong>
+                  <span>Profile interests</span>
+                </article>
+                <article>
+                  <strong>{currentUser.role === 'admin' ? 'Full' : 'View'}</strong>
+                  <span>Access level</span>
+                </article>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+
+==========================================================================================
+FILE NAME: src\components\FilesSection.tsx
+==========================================================================================
+
+import React, { useDeferredValue, useMemo, useState } from 'react';
+import type { AppFile, User } from '../types';
+import { SectionTitle } from './SectionTitle';
+
+type FilesSectionProps = {
+  currentUser: User | null;
+  files: AppFile[];
+  busy: boolean;
+  onUpload: (payload: { title: string; description: string; category: string; file: File }) => Promise<void>;
+  onDelete: (fileId: string) => Promise<void>;
+};
+
+export const FilesSection = ({
+  currentUser,
+  files,
+  busy,
+  onUpload,
+  onDelete
+}: FilesSectionProps) => {
+  const [query, setQuery] = useState('');
+  const [form, setForm] = useState({
+    title: '',
+    description: '',
+    category: '',
+    file: null as File | null
+  });
+  const [error, setError] = useState('');
+  const deferredQuery = useDeferredValue(query);
+
+  const filteredFiles = useMemo(() => {
+    const normalized = deferredQuery.trim().toLowerCase();
+    if (!normalized) return files;
+    return files.filter((entry) =>
+      [entry.title, entry.description, entry.category, entry.uploadedBy, entry.fileName]
+        .join(' ')
+        .toLowerCase()
+        .includes(normalized)
+    );
+  }, [deferredQuery, files]);
+
+  const submitUpload = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!form.file) {
+      setError('Choose a file before uploading.');
+      return;
+    }
+
+    try {
+      setError('');
+      await onUpload({
+        title: form.title,
+        description: form.description,
+        category: form.category,
+        file: form.file
+      });
+      setForm({
+        title: '',
+        description: '',
+        category: '',
+        file: null
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed.');
+    }
+  };
+
+  return (
+    <section id="files" className="section-shell">
+      <div className="container">
+        <SectionTitle
+          eyebrow="Files"
+          title="File management"
+          description="Search files, download documents, and manage uploads according to your access."
+        />
+        <div className="files-toolbar reveal">
+          <input
+            className="form-control"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search files, categories, or uploader"
+          />
+          <span>{filteredFiles.length} results</span>
+        </div>
+        {currentUser?.role === 'admin' ? (
+          <div className="upload-panel reveal reveal-delay">
+            <div className="upload-panel__header">
+              <h3>Admin upload dashboard</h3>
+              <p>Upload new content directly into the shared library.</p>
+            </div>
+            {error ? <div className="alert alert-danger py-2">{error}</div> : null}
+            <form className="row g-3" onSubmit={submitUpload}>
+              <div className="col-md-4">
+                <input
+                  className="form-control"
+                  placeholder="Title"
+                  value={form.title}
+                  onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
+                  required
+                />
+              </div>
+              <div className="col-md-4">
+                <input
+                  className="form-control"
+                  placeholder="Category"
+                  value={form.category}
+                  onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}
+                  required
+                />
+              </div>
+              <div className="col-md-4">
+                <input
+                  className="form-control"
+                  type="file"
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      file: event.target.files?.[0] ?? null
+                    }))
+                  }
+                  required
+                />
+              </div>
+              <div className="col-12">
+                <textarea
+                  className="form-control"
+                  rows={2}
+                  placeholder="Description"
+                  value={form.description}
+                  onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
+                  required
+                />
+              </div>
+              <div className="col-12">
+                <button className="btn btn-success" disabled={busy} type="submit">
+                  {busy ? 'Saving...' : 'Upload file'}
+                </button>
+              </div>
+            </form>
+          </div>
+        ) : null}
+        <div className="row g-4 mt-1">
+          {filteredFiles.map((entry, index) => (
+            <div className="col-md-6 col-xl-4" key={entry.id}>
+              <article className={`file-card reveal reveal-step-${(index % 3) + 1}`}>
+                <div className="file-card__meta">
+                  <span>{entry.category}</span>
+                  <strong>{entry.sizeLabel}</strong>
+                </div>
+                <h3>{entry.title}</h3>
+                <p>{entry.description}</p>
+                <ul className="file-card__details">
+                  <li>{entry.fileName}</li>
+                  <li>{entry.uploadDate}</li>
+                  <li>{entry.uploadedBy}</li>
+                </ul>
+                <div className="file-card__actions">
+                  <a className="btn btn-success btn-sm" href={entry.downloadUrl} download={entry.fileName}>
+                    Download
+                  </a>
+                  {currentUser?.role === 'admin' ? (
+                    <button
+                      className="btn btn-outline-danger btn-sm"
+                      disabled={busy}
+                      onClick={() => onDelete(entry.id)}
+                      type="button"
+                    >
+                      Delete
+                    </button>
+                  ) : null}
+                </div>
+              </article>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+};
+
+
+==========================================================================================
+FILE NAME: src\components\ContactSection.tsx
+==========================================================================================
+
+import React, { useState } from 'react';
+import { defaultContact } from '../data/mockData';
+import type { ContactForm } from '../types';
+import { SectionTitle } from './SectionTitle';
+
+type ContactSectionProps = {
+  onSubmit: (payload: ContactForm) => Promise<void>;
+};
+
+const initialForm: ContactForm = {
+  name: '',
+  email: '',
+  message: ''
+};
+
+export const ContactSection = ({ onSubmit }: ContactSectionProps) => {
+  const [form, setForm] = useState(initialForm);
+  const [status, setStatus] = useState('');
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await onSubmit(form);
+    setStatus('Message saved.');
+    setForm(initialForm);
+  };
+
+  return (
+    <section id="contact" className="section-shell section-shell--tight">
+      <div className="container">
+        <div className="row g-4 align-items-start">
+          <div className="col-lg-5">
+            <SectionTitle
+              eyebrow="Contact"
+              title="Contact information"
+              description="Use this section to send a message or view contact details."
+            />
+            <div className="contact-list reveal">
+              {defaultContact.map((item) => (
+                <div key={item} className="contact-list__item">
+                  {item}
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="col-lg-7">
+            <form className="contact-card reveal reveal-delay" onSubmit={submit}>
+              <div className="row g-3">
+                <div className="col-md-6">
+                  <label className="form-label">Name</label>
+                  <input
+                    className="form-control"
+                    value={form.name}
+                    onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+                    required
+                  />
+                </div>
+                <div className="col-md-6">
+                  <label className="form-label">Email</label>
+                  <input
+                    className="form-control"
+                    type="email"
+                    value={form.email}
+                    onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
+                    required
+                  />
+                </div>
+                <div className="col-12">
+                  <label className="form-label">Message</label>
+                  <textarea
+                    className="form-control"
+                    rows={5}
+                    value={form.message}
+                    onChange={(event) => setForm((current) => ({ ...current, message: event.target.value }))}
+                    required
+                  />
+                </div>
+                <div className="col-12 d-flex justify-content-between align-items-center">
+                  <button className="btn btn-success" type="submit">
+                    Send message
+                  </button>
+                  {status ? <span className="contact-card__status">{status}</span> : null}
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+

@@ -1,0 +1,7 @@
+﻿node_modules
+/dist
+*.tsbuildinfo
+backend/portal.db
+backend/portal.db-wal
+backend/portal.db-shm
+backend/portal.db-journal
